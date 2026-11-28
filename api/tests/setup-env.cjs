@@ -1,0 +1,10 @@
+﻿process.env.NODE_ENV = "test";
+process.env.PORT = "3000";
+process.env.MONGODB_URI = "mongodb://127.0.0.1:27017/campuseats_test";
+process.env.CORS_ORIGINS = "*";
+process.env.JWT_ACCESS_SECRET = "test-access-secret-at-least-32-characters";
+process.env.JWT_REFRESH_SECRET = "test-refresh-secret-at-least-32-characters";
+process.env.JWT_ACCESS_EXPIRES_IN = "15m";
+process.env.JWT_REFRESH_EXPIRES_IN = "7d";
+process.env.CANCEL_DEADLINE_MINUTES = "30";
+process.env.FIREBASE_SERVICE_ACCOUNT_PATH = "";

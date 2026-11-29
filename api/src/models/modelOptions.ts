@@ -7,6 +7,8 @@ export const jsonOptions = {
       ret.id = String(ret._id);
       delete ret._id;
       delete ret.__v;
+      delete ret.passwordHash;
+      delete ret.refreshTokenHashes;
       return ret;
     },
   },

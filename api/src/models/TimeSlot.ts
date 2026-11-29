@@ -14,6 +14,15 @@ const timeSlotSchema = new Schema(
   { timestamps: true, ...jsonOptions }
 );
 
-timeSlotSchema.index({ date: 1, startTime: 1, endTime: 1 }, { unique: true });
+timeSlotSchema.index(
+  { date: 1, startTime: 1, endTime: 1 },
+  { unique: true, partialFilterExpression: { isDeleted: false } },
+);
 timeSlotSchema.index({ date: 1, isActive: 1, isDeleted: 1 });
+timeSlotSchema.virtual("remaining").get(function (this: { capacity: number; bookedCount: number }) {
+  return Math.max(0, this.capacity - this.bookedCount);
+});
+timeSlotSchema.virtual("isFull").get(function (this: { capacity: number; bookedCount: number }) {
+  return this.bookedCount >= this.capacity;
+});
 export const TimeSlot = models.TimeSlot || model("TimeSlot", timeSlotSchema);

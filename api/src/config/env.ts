@@ -12,6 +12,7 @@ const schema = z.object({
   JWT_REFRESH_EXPIRES_IN: z.string().default("7d"),
   CANCEL_DEADLINE_MINUTES: z.coerce.number().int().min(0).default(30),
   FIREBASE_SERVICE_ACCOUNT_PATH: z.string().optional().default(""),
+  FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional().default(""),
 });
 
 const parsed = schema.safeParse(process.env);

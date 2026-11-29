@@ -8,22 +8,19 @@ import { User } from "../models";
 let messagingClient: ReturnType<typeof getMessaging> | null = null;
 
 async function getMessagingClient() {
-  if (!env.FIREBASE_SERVICE_ACCOUNT_PATH) return null;
+  if (!env.FIREBASE_SERVICE_ACCOUNT_JSON && !env.FIREBASE_SERVICE_ACCOUNT_PATH) return null;
   if (messagingClient) return messagingClient;
 
-  const credentialsPath = resolve(process.cwd(), env.FIREBASE_SERVICE_ACCOUNT_PATH);
-  const account = JSON.parse(await readFile(credentialsPath, "utf8"));
+  const account = env.FIREBASE_SERVICE_ACCOUNT_JSON
+    ? JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON)
+    : JSON.parse(await readFile(resolve(process.cwd(), env.FIREBASE_SERVICE_ACCOUNT_PATH), "utf8"));
   const app = getApps().find((candidate) => candidate.name === "campuseats")
     ?? initializeApp({ credential: cert(account) }, "campuseats");
   messagingClient = getMessaging(app);
   return messagingClient;
 }
 
-export async function sendOrderStatusNotification(
-  userId: string,
-  orderId: string,
-  status: "preparing" | "ready" | "collected"
-): Promise<void> {
+export async function sendOrderReadyNotification(userId: string, orderId: string): Promise<void> {
   try {
     const [messaging, user] = await Promise.all([
       getMessagingClient(),
@@ -31,15 +28,11 @@ export async function sendOrderStatusNotification(
     ]);
     if (!messaging || !user?.fcmTokens?.length) return;
 
-    const notification = {
-      preparing: { title: "Commande en preparation", body: "La cantine prepare votre commande." },
-      ready: { title: "Commande prete", body: "Votre commande est prete a etre retiree." },
-      collected: { title: "Commande recuperee", body: "Votre commande a ete marquee comme recuperee." },
-    }[status];
     const result = await messaging.sendEachForMulticast({
       tokens: user.fcmTokens,
-      notification,
-      data: { type: "order_status", orderId, status },
+      notification: { title: "Commande prête", body: "Votre repas est prêt" },
+      android: { priority: "high" },
+      data: { type: "order_status", orderId, status: "ready" },
     });
 
     const invalidTokens = result.responses.flatMap((response, index) => {

@@ -1,7 +1,7 @@
 ﻿import { Router } from "express";
 import { z } from "zod";
 import { TimeSlot } from "../models";
-import { requireAuth, requireRole } from "../middlewares/auth";
+import { isPrivileged, optionalAuth, requireAuth, requireRole } from "../middlewares/auth";
 import { validate } from "../middlewares/validate";
 import { sendCreated, sendSuccess } from "../utils/apiResponse";
 import { ApiError } from "../utils/ApiError";
@@ -20,6 +20,7 @@ const pageQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   date: dateSchema.optional(),
   availableOnly: z.enum(["true", "false"]).transform((v) => v === "true").default("false"),
+  includeInactive: z.enum(["true", "false"]).transform((v) => v === "true").default("false"),
 });
 const slotFields = {
   date: dateSchema,
@@ -62,9 +63,10 @@ async function assertNoOverlap(
   if (conflict) throw ApiError.conflict("Ce creneau chevauche un autre creneau", "TIME_SLOT_OVERLAP");
 }
 
-router.get("/", validate(z.object({ query: pageQuery })), async (_req, res) => {
-  const { page, limit, date, availableOnly } = res.locals.validated.query as z.infer<typeof pageQuery>;
-  const filter: Record<string, unknown> = { isDeleted: false, isActive: true };
+router.get("/", optionalAuth, validate(z.object({ query: pageQuery })), async (_req, res) => {
+  const { page, limit, date, availableOnly, includeInactive } = res.locals.validated.query as z.infer<typeof pageQuery>;
+  const filter: Record<string, unknown> = { isDeleted: false };
+  if (!(includeInactive && isPrivileged(res))) filter.isActive = true;
   if (date) filter.date = date;
   if (availableOnly) filter.$expr = { $lt: ["$bookedCount", "$capacity"] };
 
@@ -75,9 +77,12 @@ router.get("/", validate(z.object({ query: pageQuery })), async (_req, res) => {
   return sendSuccess(res, { items, page, limit, total }, "Creneaux charges");
 });
 
-router.get("/:id", validate(z.object({ params: idParams })), async (_req, res) => {
+router.get("/:id", optionalAuth, validate(z.object({ params: idParams, query: pageQuery.pick({ includeInactive: true }) })), async (_req, res) => {
   const { id } = (res.locals.validated as { params: { id: string } }).params;
-  const slot = await TimeSlot.findOne({ _id: id, isDeleted: false });
+  const { includeInactive } = (res.locals.validated as { query: { includeInactive: boolean } }).query;
+  const filter: Record<string, unknown> = { _id: id, isDeleted: false };
+  if (!(includeInactive && isPrivileged(res))) filter.isActive = true;
+  const slot = await TimeSlot.findOne(filter);
   if (!slot) throw ApiError.notFound("Creneau introuvable", "TIME_SLOT_NOT_FOUND");
   return sendSuccess(res, slot, "Creneau charge");
 });

@@ -6,7 +6,7 @@ const dishSchema = new Schema(
     name: { type: String, required: true, trim: true, maxlength: 120 },
     description: { type: String, trim: true, maxlength: 1000, default: "" },
     price: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
-    category: { type: String, required: true, trim: true, maxlength: 60 },
+    category: { type: String, trim: true, maxlength: 60, default: "" },
     imageUrl: { type: String, trim: true, default: "" },
     isAvailable: { type: Boolean, default: true, required: true },
     isDeleted: { type: Boolean, default: false, required: true },

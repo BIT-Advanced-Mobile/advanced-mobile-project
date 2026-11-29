@@ -12,7 +12,7 @@ const userSchema = new Schema(
     phone: { type: String, trim: true, maxlength: 30 },
     isActive: { type: Boolean, default: true, required: true },
     fcmTokens: { type: [String], default: [] },
-    refreshTokenHash: { type: String, select: false },
+    refreshTokenHashes: { type: [String], default: [], select: false },
   },
   { timestamps: true, ...jsonOptions }
 );

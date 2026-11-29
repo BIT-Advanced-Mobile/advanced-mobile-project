@@ -1,5 +1,5 @@
 import mongoose from "mongoose";
-import { MongoMemoryReplSet } from "mongodb-memory-server";
+import { MongoMemoryServer } from "mongodb-memory-server";
 import request from "supertest";
 import argon2 from "argon2";
 import jwt from "jsonwebtoken";
@@ -10,7 +10,7 @@ import { User, Dish, Menu, TimeSlot, Order, UserRole } from "../src/models";
 jest.setTimeout(120000);
 
 const app = createApp();
-let replicaSet: MongoMemoryReplSet;
+let mongoServer: MongoMemoryServer;
 
 async function createUser(role: UserRole, email = role + "@campuseats.test") {
   return User.create({
@@ -42,13 +42,14 @@ function makeOrder(token: string, timeSlotId: string, dishId: string) {
 }
 
 beforeAll(async () => {
-  replicaSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
-  await mongoose.connect(replicaSet.getUri(), { dbName: "campuseats_test" });
+  mongoServer = await MongoMemoryServer.create();
+  await mongoose.connect(mongoServer.getUri(), { dbName: "campuseats_test" });
+  await Promise.all([User, Dish, Menu, TimeSlot, Order].map((model) => model.syncIndexes()));
 });
 
 afterAll(async () => {
   await mongoose.disconnect();
-  await replicaSet.stop();
+  await mongoServer.stop();
 });
 
 beforeEach(async () => {
@@ -63,6 +64,7 @@ describe("CampusEats API integration", () => {
     const contract = await request(app).get("/api/docs.json").expect(200);
     expect(contract.body.openapi).toBe("3.0.3");
     expect(contract.body.paths["/orders/{id}/cancel"]).toBeDefined();
+    expect(contract.body.paths["/orders/me"]).toBeDefined();
 
     const docs = await request(app).get("/api/docs/").expect(200);
     expect(docs.text).toContain("swagger-ui");
@@ -104,6 +106,13 @@ describe("CampusEats API integration", () => {
       .send({ date: futureSlotDate(), dishIds: [dishId] })
       .expect(201);
     expect(menu.body.data.dishes[0].id).toBe(dishId);
+
+    const unpublishedMenus = await request(app).get("/api/menus?date=" + futureSlotDate()).expect(200);
+    expect(unpublishedMenus.body.data.total).toBe(0);
+    await request(app).put("/api/menus/" + menu.body.data.id)
+      .set("Authorization", "Bearer " + token)
+      .send({ isPublished: true })
+      .expect(200);
 
     const dishes = await request(app).get("/api/dishes?category=Repas").expect(200);
     expect(dishes.body.data.total).toBe(1);
@@ -236,5 +245,72 @@ describe("CampusEats API integration", () => {
       .send({ token: fcmToken })
       .expect(200);
     expect((await User.findById(student.id))?.fcmTokens).not.toContain(fcmToken);
+  });
+
+  it("returns string ids and populated time slots from /orders/me", async () => {
+    const student = await createUser("student");
+    const dish = await Dish.create({ name: "Riz", price: 250 });
+    const slot = await TimeSlot.create({ date: futureSlotDate(), startTime: "12:00", endTime: "13:00", capacity: 3 });
+    const token = accessToken(student);
+    const created = await makeOrder(token, slot.id, dish.id).expect(201);
+    expect(created.body.data.orderId).toBe(created.body.data.id);
+    expect(created.body.data.status).toBe("received");
+    expect(created.body.data.totalAmount).toBe(500);
+
+    const listed = await request(app).get("/api/orders/me").set("Authorization", "Bearer " + token).expect(200);
+    expect(typeof listed.body.data.items[0].timeSlotId).toBe("string");
+    expect(listed.body.data.items[0].timeSlot).toEqual(expect.objectContaining({ remaining: 2 }));
+  });
+
+  it("allows only one of two parallel orders to take the last place", async () => {
+    const studentA = await createUser("student", "parallel-a@campuseats.test");
+    const studentB = await createUser("student", "parallel-b@campuseats.test");
+    const dish = await Dish.create({ name: "Riz", price: 250 });
+    const slot = await TimeSlot.create({ date: futureSlotDate(), startTime: "12:00", endTime: "13:00", capacity: 1 });
+
+    const results = await Promise.all([
+      makeOrder(accessToken(studentA), slot.id, dish.id),
+      makeOrder(accessToken(studentB), slot.id, dish.id),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
+    expect((await TimeSlot.findById(slot.id))?.bookedCount).toBe(1);
+    expect(await Order.countDocuments({ timeSlotId: slot.id })).toBe(1);
+  });
+
+  it("rotates refresh tokens independently across devices and logs out one device", async () => {
+    const password = "CampusEats-test-password";
+    const user = await User.create({
+      name: "Multi Device",
+      email: "multi-device@campuseats.test",
+      passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
+      role: "student",
+    });
+    const login = () => request(app).post("/api/auth/login").send({ email: user.email, password }).expect(200);
+    const deviceA = (await login()).body.data;
+    const deviceB = (await login()).body.data;
+
+    const rotatedA = (await request(app).post("/api/auth/refresh").send({ refreshToken: deviceA.refreshToken }).expect(200)).body.data;
+    await request(app).post("/api/auth/refresh").send({ refreshToken: deviceA.refreshToken }).expect(401);
+    const rotatedB = (await request(app).post("/api/auth/refresh").send({ refreshToken: deviceB.refreshToken }).expect(200)).body.data;
+
+    await request(app).post("/api/auth/logout")
+      .set("Authorization", "Bearer " + deviceA.accessToken)
+      .send({ refreshToken: rotatedA.refreshToken })
+      .expect(200);
+    await request(app).post("/api/auth/refresh").send({ refreshToken: rotatedA.refreshToken }).expect(401);
+    await request(app).post("/api/auth/refresh").send({ refreshToken: rotatedB.refreshToken }).expect(200);
+  });
+
+  it("does not rate-limit eight consecutive successful logins", async () => {
+    const password = "CampusEats-test-password";
+    const user = await User.create({
+      name: "Rate Limit",
+      email: "rate-limit@campuseats.test",
+      passwordHash: await argon2.hash(password, { type: argon2.argon2id }),
+      role: "student",
+    });
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await request(app).post("/api/auth/login").send({ email: user.email, password }).expect(200);
+    }
   });
 });

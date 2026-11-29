@@ -100,7 +100,7 @@ router.patch("/users/:id/status", requireAuth, requireRole("admin"), validate(st
 
   const update = isActive
     ? { $set: { isActive: true } }
-    : { $set: { isActive: false }, $unset: { refreshTokenHash: 1 } };
+    : { $set: { isActive: false, refreshTokenHashes: [] } };
   const user = await User.findByIdAndUpdate(id, update, { new: true })
     .select("name email role isActive phone createdAt");
   if (!user) throw ApiError.notFound("Utilisateur introuvable", "USER_NOT_FOUND");

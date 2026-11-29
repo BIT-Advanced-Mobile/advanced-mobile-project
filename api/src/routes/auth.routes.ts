@@ -1,6 +1,5 @@
 ﻿import { createHash, timingSafeEqual } from "node:crypto";
-import { RequestHandler, Router } from "express";
-import rateLimit from "express-rate-limit";
+import { Router } from "express";
 import argon2 from "argon2";
 import jwt, { JwtPayload } from "jsonwebtoken";
 import { z } from "zod";
@@ -10,6 +9,8 @@ import { sendCreated, sendSuccess } from "../utils/apiResponse";
 import { ApiError } from "../utils/ApiError";
 import { validate } from "../middlewares/validate";
 import { requireAuth } from "../middlewares/auth";
+import { randomUUID } from "node:crypto";
+import { loginLimiter, registerLimiter } from "../middlewares/rateLimit";
 
 const router = Router();
 
@@ -34,30 +35,7 @@ const refreshSchema = z.object({
     refreshToken: z.string().min(1),
   }),
 });
-
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 5,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: "Trop de tentatives. Reessayez dans 15 minutes.",
-    code: "TOO_MANY_REQUESTS",
-  },
-});
-
-const registerLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  limit: 10,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: "Trop de tentatives d'inscription. Reessayez plus tard.",
-    code: "TOO_MANY_REQUESTS",
-  },
-});
+const logoutSchema = z.object({ body: z.object({ refreshToken: z.string().min(1).optional() }).optional() });
 
 type TokenPair = { accessToken: string; refreshToken: string };
 
@@ -75,9 +53,11 @@ function createTokens(userId: string, role: UserRole): TokenPair {
   const payload = { sub: userId, role };
   const accessToken = jwt.sign({ ...payload, type: "access" }, env.JWT_ACCESS_SECRET, {
     expiresIn: env.JWT_ACCESS_EXPIRES_IN as jwt.SignOptions["expiresIn"],
+    jwtid: randomUUID(),
   });
   const refreshToken = jwt.sign({ ...payload, type: "refresh" }, env.JWT_REFRESH_SECRET, {
     expiresIn: env.JWT_REFRESH_EXPIRES_IN as jwt.SignOptions["expiresIn"],
+    jwtid: randomUUID(),
   });
   return { accessToken, refreshToken };
 }
@@ -100,6 +80,8 @@ function publicUser(user: {
   };
 }
 
+const dummyPasswordHash = argon2.hash("CampusEats-invalid-user-password", { type: argon2.argon2id });
+
 router.post(
   "/register",
   registerLimiter,
@@ -115,8 +97,10 @@ router.post(
       role: "student",
     });
     const tokens = createTokens(user.id, user.role as UserRole);
-    user.refreshTokenHash = hashToken(tokens.refreshToken);
-    await user.save();
+    await User.updateOne(
+      { _id: user._id },
+      { $push: { refreshTokenHashes: { $each: [hashToken(tokens.refreshToken)], $slice: -5 } } },
+    );
 
     return sendCreated(res, { user: publicUser(user), ...tokens }, "Compte cree");
   }
@@ -128,16 +112,18 @@ router.post(
   validate(loginSchema),
   async (req, res) => {
     const { email, password } = req.body as z.infer<typeof loginSchema>["body"];
-    const user = await User.findOne({ email: email.toLowerCase() })
-      .select("+passwordHash +refreshTokenHash");
+    const user = await User.findOne({ email: email.toLowerCase() }).select("+passwordHash");
+    const passwordMatches = await argon2.verify(user?.passwordHash ?? await dummyPasswordHash, password);
 
-    if (!user || !user.isActive || !(await argon2.verify(user.passwordHash, password))) {
+    if (!user || !user.isActive || !passwordMatches) {
       throw ApiError.unauthorized("Email ou mot de passe incorrect", "INVALID_CREDENTIALS");
     }
 
     const tokens = createTokens(user.id, user.role as UserRole);
-    user.refreshTokenHash = hashToken(tokens.refreshToken);
-    await user.save();
+    await User.updateOne(
+      { _id: user._id },
+      { $push: { refreshTokenHashes: { $each: [hashToken(tokens.refreshToken)], $slice: -5 } } },
+    );
 
     return sendSuccess(res, { user: publicUser(user), ...tokens }, "Connexion reussie");
   }
@@ -160,29 +146,34 @@ router.post("/refresh", validate(refreshSchema), async (req, res) => {
     throw ApiError.unauthorized("Refresh token invalide", "INVALID_REFRESH_TOKEN");
   }
 
-  const user = await User.findById(payload.sub).select("+refreshTokenHash");
-  if (!user || !user.isActive || !user.refreshTokenHash || !tokenMatches(refreshToken, user.refreshTokenHash)) {
+  const user = await User.findById(payload.sub).select("+refreshTokenHashes");
+  const oldHash = hashToken(refreshToken);
+  if (!user || !user.isActive || !user.refreshTokenHashes?.some((hash: string) => tokenMatches(refreshToken, hash))) {
     throw ApiError.unauthorized("Refresh token revoque ou invalide", "INVALID_REFRESH_TOKEN");
   }
 
   const tokens = createTokens(user.id, user.role as UserRole);
   const nextHash = hashToken(tokens.refreshToken);
-  const rotation = await User.findOneAndUpdate(
-    { _id: user._id, refreshTokenHash: user.refreshTokenHash, isActive: true },
-    { $set: { refreshTokenHash: nextHash } },
-    { new: true }
+  const rotation = await User.updateOne(
+    { _id: user._id, refreshTokenHashes: oldHash, isActive: true },
+    { $set: { "refreshTokenHashes.$": nextHash } },
   );
 
-  if (!rotation) {
+  if (rotation.modifiedCount !== 1) {
     throw ApiError.unauthorized("Refresh token deja utilise", "INVALID_REFRESH_TOKEN");
   }
 
   return sendSuccess(res, tokens, "Session renouvelee");
 });
 
-router.post("/logout", requireAuth, async (_req, res) => {
+router.post("/logout", requireAuth, validate(logoutSchema), async (_req, res) => {
   const auth = res.locals.auth as { userId: string };
-  await User.updateOne({ _id: auth.userId }, { $unset: { refreshTokenHash: 1 } });
+  const { refreshToken } = (res.locals.validated as z.infer<typeof logoutSchema>).body ?? {};
+  if (refreshToken) {
+    await User.updateOne({ _id: auth.userId }, { $pull: { refreshTokenHashes: hashToken(refreshToken) } });
+  } else {
+    await User.updateOne({ _id: auth.userId }, { $set: { refreshTokenHashes: [] } });
+  }
   return sendSuccess(res, null, "Deconnexion reussie");
 });
 

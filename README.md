@@ -26,7 +26,7 @@ Le Project Book officiel n'était pas présent dans le dépôt au moment de l'in
 
 - Node.js 24 ou plus récent et npm.
 - Flutter stable et Dart compatibles avec la contrainte de app/pubspec.yaml.
-- MongoDB Atlas ou une instance MongoDB configurée en replica set pour les opérations transactionnelles.
+- MongoDB Atlas ou une instance MongoDB simple; les réservations utilisent des mises à jour atomiques et ne nécessitent pas de replica set.
 
 ## Installer et démarrer l'API
 

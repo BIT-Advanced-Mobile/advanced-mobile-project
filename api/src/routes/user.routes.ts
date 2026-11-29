@@ -12,6 +12,10 @@ const tokenSchema = z.object({ body: z.object({ token: z.string().trim().min(20)
 router.post("/me/fcm-token", requireAuth, validate(tokenSchema), async (_req, res) => {
   const { userId } = res.locals.auth as { userId: string };
   const { token } = (res.locals.validated as { body: { token: string } }).body;
+  await User.updateMany(
+    { _id: { $ne: userId }, fcmTokens: token },
+    { $pull: { fcmTokens: token } },
+  );
   const user = await User.findByIdAndUpdate(userId, { $addToSet: { fcmTokens: token } }, { new: true });
   if (!user) throw ApiError.unauthorized("Compte introuvable", "ACCOUNT_UNAVAILABLE");
   return sendSuccess(res, { registered: true }, "Jeton FCM enregistre");

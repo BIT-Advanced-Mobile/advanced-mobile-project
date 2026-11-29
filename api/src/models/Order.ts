@@ -26,8 +26,8 @@ const statusHistorySchema = new Schema(
 
 const orderSchema = new Schema(
   {
-    studentId: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
-    timeSlotId: { type: Schema.Types.ObjectId, ref: "TimeSlot", required: true },
+    studentId: { type: String, required: true, index: true },
+    timeSlotId: { type: String, required: true },
     items: { type: [orderItemSchema], required: true, validate: (items: unknown[]) => items.length > 0 },
     totalAmount: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
     status: {
@@ -38,10 +38,23 @@ const orderSchema = new Schema(
       index: true,
     },
     statusHistory: { type: [statusHistorySchema], default: [] },
+    cancelledAt: { type: Date, default: null },
   },
   { timestamps: true, ...jsonOptions }
 );
 
 orderSchema.index({ studentId: 1, createdAt: -1 });
 orderSchema.index({ timeSlotId: 1, status: 1 });
+orderSchema.virtual("timeSlot", {
+  ref: "TimeSlot",
+  localField: "timeSlotId",
+  foreignField: "_id",
+  justOne: true,
+});
+orderSchema.virtual("student", {
+  ref: "User",
+  localField: "studentId",
+  foreignField: "_id",
+  justOne: true,
+});
 export const Order = models.Order || model("Order", orderSchema);

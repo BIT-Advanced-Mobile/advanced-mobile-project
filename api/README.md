@@ -1,38 +1,40 @@
 # CampusEats API
 
-API REST Node.js 24+, Express 5, TypeScript et MongoDB/Mongoose. Le contrat OpenAPI est dans src/docs/openapi.ts.
+API REST du projet CampusEats, construite avec Node.js 24+, Express 5, TypeScript, MongoDB et Mongoose.
 
-## Installation
+## Installation et démarrage local
 
-Prérequis : Node.js 24+ et MongoDB compatible replica set (MongoDB Atlas convient).
+```powershell
+npm ci
+Copy-Item .env.example .env
+npm run dev
+```
 
-Depuis ce dossier :
+Renseignez dans `.env` une URI MongoDB accessible et des secrets JWT d'au moins 32 caractères. MongoDB peut fonctionner sans replica set : les réservations utilisent une mise à jour atomique de capacité.
 
-1. npm ci
-2. Copier .env.example vers .env.
-3. Renseigner MONGODB_URI, JWT_ACCESS_SECRET et JWT_REFRESH_SECRET. Les secrets JWT doivent faire au moins 32 caractères.
-4. npm run dev
+- Swagger UI : `http://localhost:3000/api/docs`
+- Contrat OpenAPI JSON : `http://localhost:3000/api/docs.json`
+- Santé : `http://localhost:3000/api/health`
 
-Swagger UI : /api/docs. OpenAPI JSON : /api/docs.json. Health check : /api/health.
+## Commandes
 
-## Scripts
+```powershell
+npm run typecheck
+npm test
+npm run build
+npm start
+```
 
-- npm run dev : serveur de développement.
-- npm run typecheck : vérification TypeScript sans émission.
-- npm test : tests d'intégration avec MongoMemoryReplSet.
-- npm run build : compilation dans dist/.
-- npm start : lancement de dist/server.js après compilation.
-- npm run seed : données de démonstration idempotentes.
+`npm run seed` crée les données de démonstration. Il requiert temporairement `SEED_ADMIN_EMAIL` et `SEED_ADMIN_PASSWORD`.
 
-Le seed nécessite SEED_ADMIN_EMAIL et SEED_ADMIN_PASSWORD (12 caractères minimum); SEED_ADMIN_NAME est facultatif.
+## Firebase Cloud Messaging
 
-## Variables
+Définissez `FIREBASE_SERVICE_ACCOUNT_JSON` avec le JSON minifié du compte de service sur une seule ligne. À défaut, `FIREBASE_SERVICE_ACCOUNT_PATH` peut pointer vers un fichier local privé. Ne commitez ni ces secrets, ni `.env`.
 
-Voir .env.example. En production, fournir les variables via le gestionnaire de secrets de l'hébergeur. FIREBASE_SERVICE_ACCOUNT_PATH peut désigner un fichier local de compte de service; le JSON ne doit jamais être versionné. Les heures des créneaux sont interprétées en UTC pour la deadline d'annulation.
+## Architecture et intégration
 
-## Intégration
+Les décisions de contrat sont dans [DECISIONS.md](DECISIONS.md), le suivi dans [PROGRESS.md](PROGRESS.md), et les écarts d'architecture connus dans [TECHNICAL_AUDIT.md](TECHNICAL_AUDIT.md). Le Project Book officiel reste nécessaire pour vérifier les exigences A1 à A14.
 
-Les contrats retenus sont dans DECISIONS.md et dans OpenAPI. La documentation de déploiement est dans DEPLOYMENT.md. Le Project Book officiel doit encore être fourni ou ajouté à docs/ pour valider les exigences point par point.
-## Audit connu
+## Migration d'index
 
-Les limites d'architecture vérifiables et les résultats npm audit sont documentés dans TECHNICAL_AUDIT.md. La comparaison A1-A14 reste en attente du Project Book officiel.
+Avant de démarrer cette version sur une base existante, supprimez les anciens index uniques `date_1` de `menus` et `date_1_startTime_1_endTime_1` de `timeslots`. Les nouveaux index partiels autorisent la recréation après suppression logique. Les anciennes commandes doivent aussi convertir `studentId` et `timeSlotId` en chaînes. Les commandes sont détaillées dans [DEPLOYMENT.md](DEPLOYMENT.md).

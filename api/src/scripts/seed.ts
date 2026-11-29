@@ -50,7 +50,7 @@ async function seed() {
     const date = new Date().toISOString().slice(0, 10);
     await Menu.updateOne(
       { date },
-      { $setOnInsert: { date, dishes: dishes.map((dish) => dish._id), isActive: true, isDeleted: false } },
+      { $setOnInsert: { date, title: "Menu du jour", dishes: dishes.map((dish) => dish._id), isActive: true, isPublished: true, isDeleted: false } },
       { upsert: true }
     );
 

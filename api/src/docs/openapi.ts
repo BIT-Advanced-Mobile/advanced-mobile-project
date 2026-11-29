@@ -54,7 +54,7 @@ export const openApiSpec = {
   info: {
     title: "CampusEats API",
     version: "1.0.0",
-    description: "Contrat HTTP du backend CampusEats. Les prix sont des entiers sans décimales. Les dates sont au format YYYY-MM-DD et les heures au format HH:mm.",
+    description: "Contrat HTTP du backend CampusEats. Les prix sont des entiers sans décimales. Les dates sont au format YYYY-MM-DD et les heures au format HH:mm. PUT sur /dishes/{id}, /menus/{id} et /time-slots/{id} est un alias de PATCH.",
   },
   servers: [{ url: "/api", description: "API locale" }],
   tags: [
@@ -100,6 +100,7 @@ export const openApiSpec = {
       post: {
         tags: ["Auth"], summary: "Révoquer le refresh token",
         security: bearer,
+        requestBody: { required: false, content: { "application/json": { schema: { type: "object", properties: { refreshToken: { type: "string" } } } } } },
         responses: { "200": success("Déconnexion réussie"), ...standardErrors },
       },
     },
@@ -113,7 +114,7 @@ export const openApiSpec = {
     "/dishes": {
       get: {
         tags: ["Dishes"], summary: "Lister les plats disponibles",
-        parameters: [...pageParameters, { in: "query", name: "category", schema: { type: "string" } }, { in: "query", name: "search", schema: { type: "string" } }],
+        parameters: [...pageParameters, { in: "query", name: "category", schema: { type: "string" } }, { in: "query", name: "search", schema: { type: "string" } }, { in: "query", name: "includeUnavailable", schema: { type: "boolean", default: false } }],
         responses: { "200": success("Plats chargés", pagedData("Dish")), "400": error("Paramètres invalides") },
       },
       post: {
@@ -125,7 +126,7 @@ export const openApiSpec = {
     "/dishes/{id}": {
       get: {
         tags: ["Dishes"], summary: "Afficher un plat",
-        parameters: [idParameter],
+        parameters: [idParameter, { in: "query", name: "includeUnavailable", schema: { type: "boolean", default: false } }],
         responses: { "200": success("Plat chargé", { $ref: "#/components/schemas/Dish" }), ...standardErrors },
       },
       patch: {
@@ -142,7 +143,7 @@ export const openApiSpec = {
     "/menus": {
       get: {
         tags: ["Menus"], summary: "Lister les menus actifs",
-        parameters: [...pageParameters, { in: "query", name: "date", schema: { type: "string", format: "date" } }],
+        parameters: [...pageParameters, { in: "query", name: "date", schema: { type: "string", format: "date" } }, { in: "query", name: "includeUnpublished", schema: { type: "boolean", default: false } }],
         responses: { "200": success("Menus chargés", pagedData("Menu")), "400": error("Paramètres invalides") },
       },
       post: {
@@ -154,7 +155,7 @@ export const openApiSpec = {
     "/menus/{id}": {
       get: {
         tags: ["Menus"], summary: "Afficher un menu actif",
-        parameters: [idParameter],
+        parameters: [idParameter, { in: "query", name: "includeUnpublished", schema: { type: "boolean", default: false } }],
         responses: { "200": success("Menu chargé", { $ref: "#/components/schemas/Menu" }), ...standardErrors },
       },
       patch: {
@@ -171,7 +172,7 @@ export const openApiSpec = {
     "/time-slots": {
       get: {
         tags: ["Time slots"], summary: "Lister les créneaux actifs",
-        parameters: [...pageParameters, { in: "query", name: "date", schema: { type: "string", format: "date" } }, { in: "query", name: "availableOnly", schema: { type: "boolean", default: false } }],
+        parameters: [...pageParameters, { in: "query", name: "date", schema: { type: "string", format: "date" } }, { in: "query", name: "availableOnly", schema: { type: "boolean", default: false } }, { in: "query", name: "includeInactive", schema: { type: "boolean", default: false } }],
         responses: { "200": success("Créneaux chargés", pagedData("TimeSlot")), "400": error("Paramètres invalides") },
       },
       post: {
@@ -183,7 +184,7 @@ export const openApiSpec = {
     "/time-slots/{id}": {
       get: {
         tags: ["Time slots"], summary: "Afficher un créneau",
-        parameters: [idParameter],
+        parameters: [idParameter, { in: "query", name: "includeInactive", schema: { type: "boolean", default: false } }],
         responses: { "200": success("Créneau chargé", { $ref: "#/components/schemas/TimeSlot" }), ...standardErrors },
       },
       patch: {
@@ -209,6 +210,13 @@ export const openApiSpec = {
         responses: { "201": success("Commande créée", { $ref: "#/components/schemas/Order" }), ...standardErrors },
       },
     },
+    "/orders/me": {
+      get: {
+        tags: ["Orders"], summary: "Lister ses commandes (étudiant)", security: bearer,
+        parameters: [...pageParameters, { in: "query", name: "status", schema: { $ref: "#/components/schemas/OrderStatus" } }],
+        responses: { "200": success("Commandes chargées", pagedData("Order")), ...standardErrors },
+      },
+    },
     "/orders/{id}": {
       get: {
         tags: ["Orders"], summary: "Afficher une de ses commandes", security: bearer,
@@ -226,7 +234,7 @@ export const openApiSpec = {
     "/staff/orders": {
       get: {
         tags: ["Staff"], summary: "Lister les commandes (staff/admin)", security: bearer,
-        parameters: [...pageParameters, { in: "query", name: "status", schema: { $ref: "#/components/schemas/OrderStatus" } }, { in: "query", name: "date", schema: { type: "string", format: "date" } }],
+        parameters: [...pageParameters, { in: "query", name: "status", schema: { $ref: "#/components/schemas/OrderStatus" } }, { in: "query", name: "date", schema: { type: "string", format: "date" } }, { in: "query", name: "timeSlotId", schema: { type: "string", pattern: "^[a-fA-F0-9]{24}$" } }, { in: "query", name: "search", schema: { type: "string" } }, { in: "query", name: "sort", schema: { type: "string", enum: ["asc", "desc"], default: "desc" } }],
         responses: { "200": success("Commandes chargées", pagedData("Order")), ...standardErrors },
       },
     },
@@ -328,7 +336,7 @@ export const openApiSpec = {
         },
       },
       DishInput: {
-        type: "object", required: ["name", "price", "category"],
+        type: "object", required: ["name", "price"],
         properties: { name: { type: "string" }, description: { type: "string" }, price: { type: "integer", minimum: 0 }, category: { type: "string" }, imageUrl: { type: "string", format: "uri" }, isAvailable: { type: "boolean" } },
       },
       DishUpdate: {
@@ -339,19 +347,19 @@ export const openApiSpec = {
       Menu: {
         type: "object",
         properties: {
-          id: { type: "string" }, date: { type: "string", format: "date" },
+          id: { type: "string" }, date: { type: "string", format: "date" }, title: { type: "string" }, isPublished: { type: "boolean" },
           dishes: { type: "array", items: { $ref: "#/components/schemas/Dish" } },
           isActive: { type: "boolean" }, createdAt: { type: "string", format: "date-time" },
         },
       },
-      MenuInput: { type: "object", required: ["date", "dishIds"], properties: { date: { type: "string", format: "date" }, dishIds: { type: "array", items: { type: "string", pattern: "^[a-fA-F0-9]{24}$" } } } },
-      MenuUpdate: { type: "object", properties: { date: { type: "string", format: "date" }, dishIds: { type: "array", items: { type: "string" } }, isActive: { type: "boolean" } } },
+      MenuInput: { type: "object", required: ["date", "dishIds"], properties: { date: { type: "string", format: "date" }, dishIds: { type: "array", items: { type: "string", pattern: "^[a-fA-F0-9]{24}$" } }, title: { type: "string" }, isPublished: { type: "boolean", default: false } } },
+      MenuUpdate: { type: "object", minProperties: 1, properties: { date: { type: "string", format: "date" }, dishIds: { type: "array", items: { type: "string" } }, title: { type: "string" }, isPublished: { type: "boolean" }, isActive: { type: "boolean" } } },
       TimeSlot: {
         type: "object",
         properties: {
           id: { type: "string" }, date: { type: "string", format: "date" }, startTime: { type: "string", pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
           endTime: { type: "string" }, capacity: { type: "integer" }, bookedCount: { type: "integer" },
-          isActive: { type: "boolean" },
+          isActive: { type: "boolean" }, remaining: { type: "integer", minimum: 0 }, isFull: { type: "boolean" },
         },
       },
       TimeSlotInput: { type: "object", required: ["date", "startTime", "endTime", "capacity"], properties: { date: { type: "string", format: "date" }, startTime: { type: "string" }, endTime: { type: "string" }, capacity: { type: "integer", minimum: 1, maximum: 10000 } } },
@@ -363,10 +371,10 @@ export const openApiSpec = {
       Order: {
         type: "object",
         properties: {
-          id: { type: "string" }, studentId: { oneOf: [{ type: "string" }, { $ref: "#/components/schemas/User" }] },
-          timeSlotId: { oneOf: [{ type: "string" }, { $ref: "#/components/schemas/TimeSlot" }] },
+          id: { type: "string" }, orderId: { type: "string" }, studentId: { type: "string" }, student: { $ref: "#/components/schemas/User" },
+          timeSlotId: { type: "string" }, timeSlot: { $ref: "#/components/schemas/TimeSlot" },
           items: { type: "array", items: { $ref: "#/components/schemas/OrderItem" } }, totalAmount: { type: "integer" },
-          status: { $ref: "#/components/schemas/OrderStatus" }, statusHistory: { type: "array", items: { $ref: "#/components/schemas/StatusHistory" } },
+          status: { $ref: "#/components/schemas/OrderStatus" }, cancelledAt: { type: "string", format: "date-time", nullable: true }, statusHistory: { type: "array", items: { $ref: "#/components/schemas/StatusHistory" } },
           createdAt: { type: "string", format: "date-time" }, updatedAt: { type: "string", format: "date-time" },
         },
       },

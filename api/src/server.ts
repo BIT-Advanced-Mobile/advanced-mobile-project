@@ -5,7 +5,11 @@ import { connectDatabase } from "./config/database";
 async function main() {
   await connectDatabase();
   const app = createApp();
-  app.listen(env.PORT, () => console.log(`CampusEats API sur http://localhost:${env.PORT}/api`));
+  app.listen(env.PORT, "0.0.0.0", () =>
+    console.log(
+      `CampusEats API: http://192.168.100.51:${env.PORT}/api (listening on 0.0.0.0)`,
+    ),
+  );
 }
 
 main().catch((err) => {
